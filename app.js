@@ -720,40 +720,49 @@ fx.onpointerup = () => {
 
 // ---------------------------------------------------------------- 火花自動偵測（與 track_render.py 同邏輯）
 function autoSparks() {
-  // 2026-12-17 使用者規則：
-  //   大火花（A）＝「爆擊」：碰撞後 0.3 秒內有一方被打飛得很遠（超過 3 個半徑）
-  //   一般碰撞＝小火花（B）
-  //   兩顆貼著慢慢磨＝更小、頻率更高的火花（約每 0.17 秒一個，沿接觸面往兩側噴）
-  const res = [], last = {}, grind = {}, r = D.r_med, vis = T.filter((t) => !t.hidden);
+  // 使用者規則：大火花（A）＝爆擊（碰撞後一方被打飛很遠）；一般碰撞＝小火花（B）；貼著磨＝更小、更密的火花
+  // 2026-12-17 使用者：小火花太容易觸發（只是靠近就出現）→ 收緊：
+  //   真的貼在一起才算碰到（中心距離 ≤ 兩顆半徑和 × 0.95）
+  //   一般碰撞還要「有反彈」：碰撞前後 3 格，至少一顆的速度向量改變夠大（擦身而過不算）
+  //   磨擦要連續貼住 ≥ 4 格、兩顆都在動，才開始冒
+  const res = [], last = {}, grind = {}, touchN = {}, r = D.r_med, vis = T.filter((t) => !t.hidden);
   const F = fps(), NFLY = Math.round(F * 0.3), GRIND = Math.max(2, Math.round(F / 6));
-  const vel = (t, i, k = 3) => { const a = t.pts.get(i - k), b = t.pts.get(i); return a && b ? [(b[0] - a[0]) / k, (b[1] - a[1]) / k] : [0, 0]; };
+  const vel = (t, i, k = 3) => { const a = t.pts.get(i - k), b = t.pts.get(i); return a && b ? [(b[0] - a[0]) / k, (b[1] - a[1]) / k] : null; };
+  const velAfter = (t, i, k = 3) => { const a = t.pts.get(i), b = t.pts.get(i + k); return a && b ? [(b[0] - a[0]) / k, (b[1] - a[1]) / k] : null; };
   const travel = (t, i) => { const a = t.pts.get(i); let m = 0; for (let k = 1; k <= NFLY; k++) { const b = t.pts.get(i + k); if (b) m = Math.max(m, Math.hypot(b[0] - a[0], b[1] - a[1])); } return m; };
+  const bounce = (t, i) => { const v0 = vel(t, i), v1 = velAfter(t, i); return v0 && v1 ? Math.hypot(v1[0] - v0[0], v1[1] - v0[1]) / r : 0; };
   for (let i = 0; i < D.frames; i++) {
     const cur = vis.map((t) => [t, t.pts.get(i)]).filter((c) => c[1]);
+    const seen = new Set();
     for (let a = 0; a < cur.length; a++) for (let b = a + 1; b < cur.length; b++) {
       const [ta, pa] = cur[a], [tb, pb] = cur[b], key = ta.id + "_" + tb.id;
       const dx = pb[0] - pa[0], dy = pb[1] - pa[1], dd = Math.hypot(dx, dy);
-      if (dd > (pa[2] + pb[2]) * 1.08) continue;          // 沒碰到
-      const va = vel(ta, i), vb = vel(tb, i), rvx = va[0] - vb[0], rvy = va[1] - vb[1];
-      if (Math.max(Math.hypot(...va), Math.hypot(...vb)) < 0.1 * r) continue;          // 兩顆都停了（手拿起來之類）
+      if (dd > (pa[2] + pb[2]) * 0.95) continue;          // 沒貼在一起
+      if (dd < (pa[2] + pb[2]) * 0.55) continue;          // 兩個圈幾乎疊在一起＝同一顆被追成兩個（實心陀螺不會互相重疊）→ 不是碰撞
+      seen.add(key); touchN[key] = (touchN[key] || 0) + 1;
+      const va = vel(ta, i) || [0, 0], vb = vel(tb, i) || [0, 0], sa = Math.hypot(...va), sb = Math.hypot(...vb);
+      if (Math.max(sa, sb) < 0.12 * r) continue;          // 兩顆都幾乎沒在動（停住、被手拿著）
+      const rvx = va[0] - vb[0], rvy = va[1] - vb[1];
       const nx = dx / Math.max(dd, 1e-3), ny = dy / Math.max(dd, 1e-3), closing = rvx * nx + rvy * ny, rel = Math.hypot(rvx, rvy) / r;
       const u = pa[2] / Math.max(pa[2] + pb[2], 1e-3), cx = pa[0] + dx * u, cy = pa[1] + dy * u;
-      if ((closing > 0.15 || rel >= 0.12) && i - (last[key] ?? -99) >= 10) {          // 撞上去的那一下
-        const fly = Math.max(travel(ta, i), travel(tb, i)) / r;
-        let ang;
-        if (Math.hypot(rvx, rvy) > 0.5) ang = Math.hypot(...va) >= Math.hypot(...vb) ? Math.atan2(rvy, rvx) : Math.atan2(-rvy, -rvx);
-        else ang = Math.atan2(ny, nx);
-        if (fly > 3) res.push([i, cx, cy, ang * 180 / Math.PI, "A", Math.min(1.3, 0.85 + (fly - 3) * 0.08)]);          // 爆擊
+      const hit = (closing > 0.25 * r || rel >= 0.2) && Math.max(bounce(ta, i), bounce(tb, i)) > 0.15;          // 衝上去＋真的有反彈
+      if (hit && i - (last[key] ?? -99) >= 10) {
+        // 爆擊＝被打飛：碰撞後速度「突然變快」很多（陀螺平常就跑很快，只看移動距離會太容易觸發）
+        const gain = (t, s0) => { const v1 = velAfter(t, i); return v1 ? (Math.hypot(...v1) - s0) / r : 0; };
+        const g = Math.max(gain(ta, sa), gain(tb, sb)), fly = Math.max(travel(ta, i), travel(tb, i)) / r;
+        const ang = Math.hypot(rvx, rvy) > 0.5 ? (sa >= sb ? Math.atan2(rvy, rvx) : Math.atan2(-rvy, -rvx)) : Math.atan2(ny, nx);
+        if (g > 0.3 && fly > 3) res.push([i, cx, cy, ang * 180 / Math.PI, "A", Math.min(1.3, 0.85 + g * 0.3)]);          // 爆擊
         else res.push([i, cx, cy, ang * 180 / Math.PI, "B", 0.85]);
         last[key] = i; grind[key] = i;
         continue;
       }
-      if (i - (grind[key] ?? -99) >= GRIND && i - (last[key] ?? -99) >= GRIND) {          // 貼著磨：小而密，沿接觸面往兩側交替噴
+      if (touchN[key] >= 4 && Math.min(sa, sb) >= 0.05 * r && i - (grind[key] ?? -99) >= GRIND && i - (last[key] ?? -99) >= GRIND) {          // 貼著磨
         const side = (Math.floor(i / GRIND) % 2) ? 90 : -90;
         res.push([i, cx, cy, Math.atan2(ny, nx) * 180 / Math.PI + side, "B", 0.5]);
         grind[key] = i;
       }
     }
+    for (const k in touchN) if (!seen.has(k)) touchN[k] = 0;          // 分開了 → 重新計算貼住的格數
   }
   return res;
 }
