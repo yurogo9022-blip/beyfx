@@ -1,0 +1,166 @@
+<!doctype html>
+<html lang="zh-Hant">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover, user-scalable=no">
+<meta name="theme-color" content="#0d0f14">
+<title>BeyFX 陀螺特效</title>
+<link rel="stylesheet" href="fonts.css">
+<link rel="stylesheet" href="style.css?v=12">
+</head>
+<body>
+
+<!-- 首頁 -->
+<section id="home" class="page">
+  <div class="brand"><span class="logo">⟳</span> BeyFX<small>陀螺碰撞特效剪輯</small></div>
+  <label class="bigbtn" id="upBtn">
+    <input type="file" id="fileIn" accept="video/*" hidden>
+    <span class="plus">＋</span>
+    <span>上傳對戰影片</span>
+  </label>
+  <div id="upProg" class="prog hidden"><div class="bar"><i></i></div><span>上傳中…</span></div>
+  <p class="hint terms">只能上傳戰鬥陀螺對戰影片，單支 1GB 以內、每天最多 10 支。<br>影片在最後一次編輯的 7 天後會自動刪除，輸出的成品請記得下載保存。</p>
+  <h3 class="sub" id="recentH" hidden>最近的影片</h3>
+  <div id="recent"></div>
+</section>
+
+<!-- 分析中 -->
+<section id="analyzing" class="page hidden">
+  <div class="spinner"></div>
+  <div class="stage" id="anStage">準備中…</div>
+  <div class="prog"><div class="bar"><i id="anBar"></i></div><span id="anPct">0%</span></div>
+  <p class="hint">分析會用電腦的顯示卡，1 分鐘的影片大約 1～2 分鐘。<br>可以先放著，之後從首頁「最近的影片」回來。</p>
+  <div class="notice"><span class="ni">ⓘ</span><p><b>自動追蹤還在持續進步中</b>，碰撞激烈或陀螺被擋住時，可能會追錯對象或斷掉。進到編輯畫面後，發現拖尾跑掉，可以用「陀螺」分頁的「追蹤校準」手動修正。</p></div>
+  <button class="ghost" onclick="goHome()">回首頁</button>
+</section>
+
+<!-- 編輯 -->
+<section id="editor" class="page hidden">
+  <header class="ebar">
+    <button class="icon" onclick="goHome()">‹</button>
+    <div class="etitle" id="eTitle"></div>
+    <button class="primary" id="exportBtn">輸出影片</button>
+  </header>
+
+  <div class="viewer" id="viewer">
+    <video id="vid" playsinline preload="auto"></video>
+    <canvas id="fx"></canvas>
+    <div class="undobar">
+      <button id="bUndo" disabled>↶ 上一步</button>
+      <button id="bRedo" disabled>下一步 ↷</button>
+    </div>
+    <div class="modebadge hidden" id="modeBadge"></div>
+  </div>
+
+  <div class="transport">
+    <button class="icon step" id="bPrev" title="往前一格"><span class="ar">‹</span><small>1格</small></button>
+    <button class="icon play" id="bPlay">▶</button>
+    <button class="icon step" id="bNext" title="往後一格"><small>1格</small><span class="ar">›</span></button>
+    <span class="time" id="tTime">0:00.00</span>
+    <button class="icon small" id="bRings" title="隱藏追蹤圈">◎</button>
+    <button class="icon small" id="bMute" title="聲音">🔊</button>
+  </div>
+  <canvas id="timeline"></canvas>
+  <div class="trimbar">
+    <button class="ghost sm" id="trIn">✂ 從這裡開始</button>
+    <span id="trInfo"></span>
+    <button class="ghost sm" id="trOut">到這裡結束 ✂</button>
+    <button class="ghost sm hidden" id="trClr" title="取消裁切">✕</button>
+  </div>
+
+  <nav class="tabs">
+    <button class="on" data-tab="tBeys">陀螺</button>
+    <button data-tab="tSpark">火花</button>
+    <button data-tab="tFin">終結</button>
+    <button data-tab="tSet">設定</button>
+  </nav>
+
+  <div class="tab" id="tBeys">
+    <div class="chips" id="chips"></div>
+    <div id="beyPanel"></div>
+  </div>
+
+  <div class="tab hidden" id="tSpark">
+    <div class="row"><label class="sw"><input type="checkbox" id="spOn" checked><span></span></label> 碰撞火花</div>
+    <div class="spkinds" id="spKinds">
+      <button data-k="A" class="on"><img src="spark/A/001.png" alt=""><span>大爆（紫白）<small>強烈碰撞</small></span></button>
+      <button data-k="B"><img src="spark/B/001.png" alt=""><span>小爆（黃白）<small>輕碰、磨擦</small></span></button>
+    </div>
+    <div class="row"><span id="spSizeL">大爆的大小</span> <input type="range" id="spSize" min="0.3" max="2.5" step="0.05" value="1"><b id="spSizeV">1.00</b></div>
+    <div class="row muted" id="spInfo"></div>
+    <div class="row wrap">
+      <button class="ghost" id="spDel">刪除目前畫面的火花</button>
+      <button class="ghost" id="spAdd">在畫面上加火花</button>
+      <button class="ghost" id="spRedo">依目前軌跡重新判定碰撞</button>
+      <button class="ghost" id="spReset">全部恢復成自動偵測</button>
+    </div>
+    <p class="hint">被打飛很遠的「爆擊」用紫白大爆，一般碰撞用黃白小爆，兩顆貼著磨會一直冒小火花，方向都跟著撞擊方向。手動校準完軌跡後，按「依目前軌跡重新判定碰撞」會重算（手動加的火花會保留）；「全部恢復成自動偵測」連手動加的也清掉。上面選哪一款，調整桿就調那一款的大小（畫面中央會示範），「加火花」也會加那一款：在畫面上按住撞擊點，往火花要噴的方向拖。</p>
+  </div>
+
+  <div class="tab hidden" id="tFin">
+    <div class="row"><label class="sw"><input type="checkbox" id="fnSnd" checked><span></span></label> 播放終結動畫的音效</div>
+    <div class="su-q">勝利方式</div>
+    <div class="seg fn-kinds" id="fnKind">
+      <button data-v="spin">Spin<small>轉停・1 分</small></button>
+      <button data-v="over">Over<small>擊飛・2 分</small></button>
+      <button data-v="burst">Burst<small>爆裂・2 分</small></button>
+      <button data-v="xtreme">Xtreme<small>極限・3 分</small></button>
+    </div>
+    <div class="su-q">主題</div>
+    <div class="seg fn-themes" id="fnTheme">
+      <button data-v="neon">霓虹電競</button>
+      <button data-v="street">街頭潮牌</button>
+      <button data-v="ko">格鬥衝擊</button>
+      <button data-v="hud">科技全息</button>
+    </div>
+    <div class="row"><button class="primary" id="fnAdd">＋ 在目前這格加上終結動畫</button></div>
+    <div id="fnList"></div>
+    <p class="hint">先跳到勝負分出的那一格（陀螺停下、被打出場、解體的瞬間），選好勝利方式和主題再按「加上」。時間軸最上面的紫色條＝終結動畫的位置。音效開關只影響預覽和輸出的影片，不影響原本的影片聲音。</p>
+  </div>
+
+  <div class="tab hidden" id="tSet">
+    <div class="row">預設拖尾長度 <input type="range" id="trSec" min="0.1" max="3" step="0.05" value="0.3"><b id="trSecV">0.3 秒</b></div>
+    <div class="row"><label class="sw"><input type="checkbox" id="ringOn"><span></span></label> 輸出時顯示陀螺外圈</div>
+    <div class="row"><button class="ghost" id="reAn">重新分析（可修改陀螺數量）</button></div>
+    <p class="hint">改了場上陀螺數、子彈獅鷲，或偵測模型更新後可以重跑；這支影片的手動校準會清掉。</p>
+  </div>
+</section>
+
+<!-- 輸出 -->
+<div class="modal hidden" id="exModal">
+  <div class="card">
+    <h3>輸出影片</h3>
+    <div class="prog"><div class="bar"><i id="exBar"></i></div><span id="exPct">0%</span></div>
+    <div id="exDone" class="hidden">
+      <a class="primary big" id="exLink" download>下載影片</a>
+      <p class="hint">iPhone：開啟後按分享 →「儲存影片」。</p>
+    </div>
+    <button class="ghost" id="exClose">關閉</button>
+  </div>
+</div>
+
+<!-- 分析前設定：場上陀螺數、子彈獅鷲 -->
+<div class="modal hidden" id="setupModal">
+  <div class="card">
+    <h3 id="suTitle">分析前，先告訴我場上的情況</h3>
+    <div class="su-q">場上發射了幾顆陀螺？</div>
+    <div class="seg" id="suTops"><button data-v="1">1</button><button data-v="2" class="on">2</button><button data-v="3">3</button><button data-v="4">4</button></div>
+    <div class="su-q">有沒有子彈獅鷲（分身陀螺）？</div>
+    <div class="seg" id="suHas"><button data-v="0" class="on">沒有</button><button data-v="1">有</button></div>
+    <div id="suSplitWrap" class="hidden">
+      <div class="su-q">場上有幾顆子彈獅鷲？</div>
+      <div class="seg" id="suSplit"></div>
+    </div>
+    <p class="hint" id="suSum"></p>
+    <label class="consent"><input type="checkbox" id="suConsent" checked><span>同意把這支影片的畫面和我校正後的軌跡，用來改善自動追蹤（選填）。<small>只會留下部分畫面和陀螺位置，原始影片一樣會在 7 天後刪除。</small></span></label>
+    <div id="suUp" class="prog hidden"><div class="bar"><i></i></div><span>上傳中…</span></div>
+    <button class="primary big" id="suGo">開始分析</button>
+    <button class="ghost" id="suCancel">取消</button>
+  </div>
+</div>
+
+<div class="toast hidden" id="toast"></div>
+<script src="finish_fx.js?v=2"></script>
+<script src="app.js?v=29"></script>
+</body>
+</html>
