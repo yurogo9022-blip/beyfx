@@ -23,13 +23,14 @@ function show(id) { for (const p of document.querySelectorAll(".page")) p.classL
 async function goHome() {
   stopPoll(); vid.pause(); history.replaceState(null, "", "#");
   show("home");
+  if (LOCAL && vid.src.startsWith("blob:")) { URL.revokeObjectURL(vid.src); vid.removeAttribute("src"); vid.load(); }
   try {
-    const jobs = await api("/api/jobs");
+    const jobs = LOCAL ? await localJobs() : await api("/api/jobs");
     $("#recentH").hidden = !jobs.length;
     $("#recent").innerHTML = jobs.map((j) => `
       <div class="jobrow" data-id="${j.id}">
-        ${j.thumb ? `<img src="${med(`/api/job/${j.id}/file/thumb_0.jpg`)}">` : `<div class="ph"></div>`}
-        <div class="nm">${esc(j.name)}<div class="st">${new Date(j.time * 1000).toLocaleString()}・${{ ready: "可編輯", running: "分析中", queued: "排隊中", error: "失敗", setup: "等待設定", uploading: "上傳中斷" }[j.state] || j.state}</div></div>
+        ${j.thumb ? `<img src="${LOCAL ? j.thumb : med(`/api/job/${j.id}/file/thumb_0.jpg`)}">` : `<div class="ph"></div>`}
+        <div class="nm">${esc(j.name)}<div class="st">${new Date(j.time * 1000).toLocaleString()}・${{ ready: "可編輯", running: "分析中", queued: "排隊中", error: "失敗", setup: "等待設定", uploading: "上傳中斷", paused: "分析沒跑完，點進去繼續" }[j.state] || j.state}</div></div>
       </div>`).join("");
     for (const r of document.querySelectorAll(".jobrow")) r.onclick = () => openJob(r.dataset.id);
   } catch (e) { }
@@ -86,6 +87,11 @@ function openSetup(opt = {}) {
   $("#setupModal").classList.remove("hidden"); suRender();
 }
 async function suSubmit() {
+  if (LOCAL) {
+    await LDB.patch(SU.jid, { tops: SU.tops, split: SU.has ? SU.split : 0, consent: $("#suConsent").checked, consent_time: Date.now() / 1000, analysis: null, edits: null, thumbs: null, last_active: Date.now() / 1000 });
+    if (LRUN && LRUN.id === SU.jid && LRUN.err) LRUN = null;
+    $("#setupModal").classList.add("hidden"); return openJob(SU.jid);
+  }
   const body = JSON.stringify({ tops: SU.tops, split: SU.has ? SU.split : 0, consent: $("#suConsent").checked });
   await api(`/api/job/${SU.jid}/setup`, { method: "POST", headers: { "Content-Type": "application/json" }, body });
   $("#setupModal").classList.add("hidden"); openJob(SU.jid);
@@ -96,12 +102,28 @@ $("#suCancel").onclick = () => {
   $("#setupModal").classList.add("hidden"); $("#suUp").classList.add("hidden");
   if (SU.jid && !SU.re) toast("可以之後從「最近的影片」點進去再設定");
 };
-$("#fileIn").onchange = () => {
+function videoSeconds(f) {          // 讀影片長度（讀不到回 null，交給伺服器判斷）
+  return new Promise((ok) => {
+    const v = document.createElement("video"), u = URL.createObjectURL(f);
+    const done = (x) => { URL.revokeObjectURL(u); ok(x); };
+    v.preload = "metadata"; v.onloadedmetadata = () => done(isFinite(v.duration) ? v.duration : null); v.onerror = () => done(null);
+    setTimeout(() => done(null), 8000); v.src = u;
+  });
+}
+$("#fileIn").onchange = async () => {
   const f = $("#fileIn").files[0];
   if (!f) return;
+  const info = LOCAL ? { max_sec: LMAX_SEC } : await api("/api/info").catch(() => ({}));
+  if (info.max_sec) {
+    const sec = await videoSeconds(f);
+    if (LOCAL && !sec) { $("#fileIn").value = ""; return toast("這個瀏覽器讀不了這支影片（可能是 HEVC 格式），請改用電腦版 Chrome／Edge，或把影片轉成 H.264", 4500); }
+    if (sec && sec > info.max_sec + 1) { $("#fileIn").value = ""; return toast(`影片有 ${Math.floor(sec / 60)} 分 ${Math.round(sec % 60)} 秒，超過 3 分鐘上限，請先剪短再上傳`); }
+  }
+  if (LOCAL && !navigator.gpu) toast("這個瀏覽器不支援顯示卡加速，分析會比較慢；建議用電腦版 Chrome 或 Edge", 4000);
   openSetup();
   SU.uploading = true; $("#suUp").classList.remove("hidden");
-  uploadChunked(f).then((id) => {
+  $("#suUp span").textContent = LOCAL ? "讀取影片中…" : "上傳中…";
+  (LOCAL ? localCreate(f) : uploadChunked(f)).then((id) => {
     SU.uploading = false; $("#suUp").classList.add("hidden"); $("#fileIn").value = "";
     SU.jid = id;
     if (SU.go) suSubmit(); else suRender();
@@ -114,15 +136,16 @@ $("#fileIn").onchange = () => {
 // ---------------------------------------------------------------- 分析中
 let pollT = null;
 function stopPoll() { clearTimeout(pollT); pollT = null; }
+const jobStatus = (id) => (LOCAL ? localStatus(id) : api(`/api/job/${id}`)).catch(() => null);
 async function openJob(id) {
   stopPoll(); history.replaceState(null, "", "#" + id);
-  const st = await api(`/api/job/${id}`).catch(() => null);
+  const st = await jobStatus(id);
   if (!st) { toast("找不到這支影片"); return goHome(); }
   if (st.state === "ready") return openEditor(id);
   if (st.state === "setup") { goHome(); return openSetup({ jid: id }); }
   show("analyzing");
   const tick = async () => {
-    const s = await api(`/api/job/${id}`).catch(() => null);
+    const s = await jobStatus(id);
     if (!s) { pollT = setTimeout(tick, 1500); return; }
     if (s.state === "ready") return openEditor(id);
     if (s.state === "error") { $("#anStage").textContent = "分析失敗：" + (s.error || ""); return; }
@@ -134,7 +157,9 @@ async function openJob(id) {
 }
 
 // ---------------------------------------------------------------- 編輯器狀態
-const vid = $("#vid"), fx = $("#fx"), ctx = fx.getContext("2d"), tl = $("#timeline"), tctx = tl.getContext("2d");
+const vid = $("#vid"), fx = $("#fx"), fxCtx = fx.getContext("2d"), tl = $("#timeline"), tctx = tl.getContext("2d");
+let ctx = fxCtx;          // 特效畫在哪個畫布（輸出時暫時換成輸出畫布）
+let THUMBS = {};          // 本機模式：個體縮圖
 let JOB = null, D = null;          // D＝analysis.json
 let T = [];          // [{id, pts: Map(f → [x,y,r]), style, color, hidden}]
 let sel = 0, curF = 0;
@@ -156,8 +181,15 @@ fetch("spark/sparks.json").then((r) => r.json()).then((m) => {
 
 async function openEditor(id) {
   JOB = id; stopPoll();
-  D = await api(`/api/job/${id}/analysis`);
-  const meta = await api("/api/jobs").then((js) => js.find((j) => j.id === id));
+  let meta = null, rec = null;
+  if (LOCAL) {
+    rec = await LDB.get(id);
+    D = Object.assign({}, rec.analysis, { edits: rec.edits || null }); meta = rec; THUMBS = rec.thumbs || {};
+    LDB.patch(id, { last_active: Date.now() / 1000 }).catch(() => {});
+  } else {
+    D = await api(`/api/job/${id}/analysis`);
+    meta = await api("/api/jobs").then((js) => js.find((j) => j.id === id));
+  }
   $("#eTitle").textContent = meta ? meta.name : "";
   fx.width = D.w; fx.height = D.h;
   const E = D.edits;
@@ -171,7 +203,8 @@ async function openEditor(id) {
     finishes = E.finishes || [];
   }
   sel = 0; mode = null; undo.length = 0; redo.length = 0; syncUndoBtns();
-  vid.src = med(`/api/job/${id}/file/preview.mp4`);
+  if (vid.src.startsWith("blob:")) URL.revokeObjectURL(vid.src);
+  vid.src = LOCAL ? URL.createObjectURL(rec.file) : med(`/api/job/${id}/file/preview.mp4`);
   vid.currentTime = 0;
   show("editor");
   syncOpts(); recomputeSparks(); renderChips(); renderPanel(); resizeTL(); draw();
@@ -328,7 +361,8 @@ function drawTrail(t, i, TR) {
   if (seg0.length < 2 || seg0[seg0.length - 1][0] < i - 2) return;          // 陀螺已經不在場上 → 整條拖尾直接消失，不留光點
   const rm = D.r_med;
   const seg = smoothSeg(seg0, opts.smooth ?? 0.5, rm);
-  if (trc.width !== fx.width || trc.height !== fx.height) { trc.width = fx.width; trc.height = fx.height; }
+  const cv0 = ctx.canvas;
+  if (trc.width !== cv0.width || trc.height !== cv0.height) { trc.width = cv0.width; trc.height = cv0.height; }
   trx.setTransform(ctx.getTransform()); trx.clearRect(0, 0, D.w, D.h);
   const [cr, cg, cb] = hexRGB(t.color);
   if (t.style === "glow") {
@@ -357,7 +391,7 @@ function drawTrail(t, i, TR) {
   }
   ctx.save(); ctx.setTransform(1, 0, 0, 1, 0, 0);
   ctx.shadowColor = t.style === "rainbow" ? "rgba(255,255,255,0.6)" : rgba(t.color, 0.9);
-  ctx.shadowBlur = rm * (t.style === "lightning" ? 0.3 : 0.45) * (fx.width / D.w);          // 柔光（Safari 也支援）
+  ctx.shadowBlur = rm * (t.style === "lightning" ? 0.3 : 0.45) * (cv0.width / D.w);          // 柔光（Safari 也支援）
   ctx.drawImage(trc, 0, 0);
   ctx.restore();
 }
@@ -377,7 +411,7 @@ function drawFinishes(i) {
     const t = (i - fn.f) / fps(), f = FINISH.FIN[fn.kind];
     if (!f || t < 0 || t > f.dur) continue;
     const s = Math.min(D.w / FINISH.W, D.h / FINISH.H);          // 16:9 動畫放進畫面正中間（直式影片就貼齊寬度）
-    ctx.save(); ctx.setTransform(s, 0, 0, s, (D.w - FINISH.W * s) / 2, (D.h - FINISH.H * s) / 2);
+    ctx.save(); ctx.translate((D.w - FINISH.W * s) / 2, (D.h - FINISH.H * s) / 2); ctx.scale(s, s);          // 疊在目前的縮放上（輸出畫布比預覽大）
     FINISH.draw(ctx, fn.theme, fn.kind, t);
     ctx.restore();
   }
@@ -459,14 +493,18 @@ try { showRings = localStorage.getItem("bfx_rings") !== "0"; } catch (e) {}
 function syncRingBtn() { const b = $("#bRings"); if (b) { b.classList.toggle("off", !showRings); b.title = showRings ? "隱藏追蹤圈" : "顯示追蹤圈"; } }
 $("#bRings").onclick = () => { showRings = !showRings; try { localStorage.setItem("bfx_rings", showRings ? "1" : "0"); } catch (e) {} syncRingBtn(); draw(); };
 syncRingBtn();
-function draw() {
-  if (!D) return;
-  const i = curF, TR = Math.round(fps() * opts.trail_sec);
-  ctx.clearRect(0, 0, fx.width, fx.height);
+function drawEffects(i, forExport = false) {          // 拖尾＋火花＋終結動畫（預覽和本機輸出共用）
+  const TR = Math.round(fps() * opts.trail_sec);
   for (const t of T) if (!t.hidden) drawTrail(t, i, TR);
   if (opts.spark_on) for (const s of sparks) if (i >= s[0] && i - s[0] < fps()) drawSpark(s, i);
-  drawSparkDemo();
+  if (!forExport) drawSparkDemo();
   drawFinishes(i);
+}
+function draw() {
+  if (!D) return;
+  const i = curF;
+  ctx.clearRect(0, 0, fx.width, fx.height);
+  drawEffects(i);
   // 外圈＋編號（編輯時一定顯示，方便校準；輸出時看設定）
   T.forEach((t, n) => {
     if (t.hidden) return;
@@ -528,7 +566,7 @@ tl.onpointerup = () => { tlDrag = false; };
 function renderChips() {
   $("#chips").innerHTML = T.map((t, n) => `
     <div class="chip ${n === sel ? "on" : ""} ${t.hidden ? "off" : ""}" style="--c:${t.color}" data-n="${n}">
-      <img src="${med(`/api/job/${JOB}/file/thumb_${t.id}.jpg`)}" onerror="this.style.visibility='hidden'">
+      <img src="${LOCAL ? (THUMBS[t.id] || "data:,") : med(`/api/job/${JOB}/file/thumb_${t.id}.jpg`)}" onerror="this.style.visibility='hidden'">
       <div class="nm">#${n + 1}</div><div class="sty">${t.hidden ? "已隱藏" : STYLE_NAME[t.style]}</div>
     </div>`).join("");
   for (const c of document.querySelectorAll(".chip")) c.onclick = () => { sel = +c.dataset.n; renderChips(); renderPanel(); draw(); };
@@ -659,7 +697,10 @@ function editsBody() {
     sparks: opts.spark_on ? sparks : [], spk, opts, finishes,
   };
 }
-function save() { if (JOB) fetch(API + `/api/job/${JOB}/edits`, withUser({ method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(editsBody()) })); }
+function save() {
+  if (!JOB) return;
+  if (LOCAL) return LDB.patch(JOB, { edits: editsBody(), last_active: Date.now() / 1000 }).catch((e) => toast(String(e.message || e)));
+  fetch(API + `/api/job/${JOB}/edits`, withUser({ method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(editsBody()) })); }
 
 // ---------------------------------------------------------------- 校準：在畫面上拖
 function toCanvas(e) { const r = fx.getBoundingClientRect(); return [(e.clientX - r.left) * fx.width / r.width, (e.clientY - r.top) * fx.height / r.height]; }
@@ -835,6 +876,19 @@ for (const b of document.querySelectorAll(".tabs button")) b.onclick = () => swi
 let exT = null;
 $("#exportBtn").onclick = async () => {
   vid.pause(); setMode(null);
+  if (LOCAL) {
+    $("#exModal").classList.remove("hidden"); $("#exDone").classList.add("hidden");
+    $("#exBar").style.width = "0%"; $("#exPct").textContent = "準備中…"; $("#exClose").textContent = "取消";
+    save(); keepAwake(true);
+    try {
+      const blob = await localExport((s, p) => { $("#exBar").style.width = p + "%"; $("#exPct").textContent = s; });
+      const a = $("#exLink"); if (a.href.startsWith("blob:")) URL.revokeObjectURL(a.href);
+      a.href = URL.createObjectURL(blob); a.download = "BeyFX_" + ($("#eTitle").textContent || "video").replace(/\.[^.]+$/, "") + ".mp4";
+      $("#exBar").style.width = "100%"; $("#exPct").textContent = "完成（" + (blob.size / 1048576).toFixed(0) + " MB）"; $("#exDone").classList.remove("hidden");
+    } catch (e) { console.error(e); $("#exPct").textContent = "失敗：" + (e.message || e); }
+    finally { keepAwake(false); $("#exClose").textContent = "關閉"; }
+    return;
+  }
   await api(`/api/job/${JOB}/export`, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(editsBody()) });
   $("#exModal").classList.remove("hidden"); $("#exDone").classList.add("hidden");
   $("#exBar").style.width = "0%"; $("#exPct").textContent = "排隊中…";
@@ -850,11 +904,11 @@ $("#exportBtn").onclick = async () => {
   };
   tick();
 };
-$("#exClose").onclick = () => { clearTimeout(exT); $("#exModal").classList.add("hidden"); };
+$("#exClose").onclick = () => { clearTimeout(exT); if (LOCAL) exCancel = true; $("#exModal").classList.add("hidden"); };
 
 $("#reAn").onclick = async () => {
   vid.pause();
-  const st = await api(`/api/job/${JOB}`).catch(() => ({}));
+  const st = (await jobStatus(JOB)) || {};
   openSetup({ jid: JOB, tops: st.tops || 2, split: st.split || 0, consent: st.consent, re: true });
 };
 
@@ -869,6 +923,12 @@ document.addEventListener("keydown", (e) => {
 function boot() { if (location.hash.length > 1) openJob(location.hash.slice(1)); else goHome(); }
 fetch("api.json?t=" + Date.now(), { cache: "no-store" }).then((r) => (r.ok ? r.json() : null)).catch(() => null).then((j) => {
   if (j && j.api) API = String(j.api).replace(/\/$/, "");
+  if (LOCAL) {          // 本機模式的說明文字；之前存著沒送出的訓練素材，站長電腦有開就補送
+    $("#terms").innerHTML = "影片不會上傳，分析和輸出都在你自己的裝置上進行；每支 3 分鐘以內。<br>影片暫存在這個瀏覽器，7 天沒動會自動清掉，輸出的成品請記得下載保存。";
+    $("#anHint").innerHTML = "分析在你自己的裝置上進行：電腦大約跟影片差不多長，手機會久很多。<br>分析時請不要關掉這個分頁；手機請保持螢幕亮著、不要切到別的 App。";
+    $("#suConsentTxt").innerHTML = "同意輸出時，把裁切範圍內的部分畫面和我校正後的陀螺位置傳回 BeyFX，用來改善自動追蹤（選填）。<small>只會傳部分畫面和陀螺位置，整支影片不會上傳。</small>";
+    setTimeout(flushOutbox, 3000);
+  }
   boot();
 });
 

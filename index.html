@@ -19,8 +19,8 @@
     <span>上傳對戰影片</span>
   </label>
   <div id="upProg" class="prog hidden"><div class="bar"><i></i></div><span>上傳中…</span></div>
-  <p class="pcTip">💻 建議用電腦操作：畫面大，手動校正陀螺位置更精準，體驗更佳</p>
-  <p class="hint terms">只能上傳戰鬥陀螺對戰影片，每支 3 分鐘、1GB 以內，每天最多 10 支。<br>影片在最後一次編輯的 7 天後會自動刪除，輸出的成品請記得下載保存。</p>
+  <p class="pcTip">💻 建議用電腦（Chrome／Edge）：分析和輸出都在你自己的裝置上跑，電腦快很多；畫面大，手動校正也更精準</p>
+  <p class="hint terms" id="terms">只能上傳戰鬥陀螺對戰影片，每支 3 分鐘、1GB 以內，每天最多 10 支。<br>影片在最後一次編輯的 7 天後會自動刪除，輸出的成品請記得下載保存。</p>
   <h3 class="sub" id="recentH" hidden>最近的影片</h3>
   <div id="recent"></div>
 </section>
@@ -30,7 +30,7 @@
   <div class="spinner"></div>
   <div class="stage" id="anStage">準備中…</div>
   <div class="prog"><div class="bar"><i id="anBar"></i></div><span id="anPct">0%</span></div>
-  <p class="hint">分析會用電腦的顯示卡，1 分鐘的影片大約 1～2 分鐘。<br>可以先放著，之後從首頁「最近的影片」回來。</p>
+  <p class="hint" id="anHint">分析會用電腦的顯示卡，1 分鐘的影片大約 1～2 分鐘。<br>可以先放著，之後從首頁「最近的影片」回來。</p>
   <div class="notice"><span class="ni">ⓘ</span><p><b>自動追蹤還在持續進步中</b>，碰撞激烈或陀螺被擋住時，可能會追錯對象或斷掉。進到編輯畫面後，發現拖尾跑掉，可以用「陀螺」分頁的「追蹤校準」手動修正。</p></div>
   <button class="ghost" onclick="goHome()">回首頁</button>
 </section>
@@ -153,7 +153,7 @@
       <div class="seg" id="suSplit"></div>
     </div>
     <p class="hint" id="suSum"></p>
-    <label class="consent"><input type="checkbox" id="suConsent" checked><span>同意把這支影片的畫面和我校正後的軌跡，用來改善自動追蹤（選填）。<small>只會留下部分畫面和陀螺位置，原始影片一樣會在 7 天後刪除。</small></span></label>
+    <label class="consent"><input type="checkbox" id="suConsent" checked><span id="suConsentTxt">同意把這支影片的畫面和我校正後的軌跡，用來改善自動追蹤（選填）。<small>只會留下部分畫面和陀螺位置，原始影片一樣會在 7 天後刪除。</small></span></label>
     <div id="suUp" class="prog hidden"><div class="bar"><i></i></div><span>上傳中…</span></div>
     <button class="primary big" id="suGo">開始分析</button>
     <button class="ghost" id="suCancel">取消</button>
@@ -162,6 +162,7 @@
 
 <div class="toast hidden" id="toast"></div>
 <script src="finish_fx.js?v=2"></script>
-<script src="app.js?v=34"></script>
+<script src="local.js?v=1"></script>
+<script src="app.js?v=35"></script>
 </body>
 </html>
