@@ -157,3 +157,4 @@ select { background: var(--panel2); color: var(--fg); border: 1px solid var(--li
 .consent { display: flex; gap: 10px; align-items: flex-start; margin: 12px 0 4px; font-size: 13px; line-height: 1.6; color: #c9d0dc; cursor: pointer; }
 .consent input { width: 18px; height: 18px; margin-top: 2px; flex: none; accent-color: #ff5a36; }
 .consent small { display: block; color: #8f98aa; font-size: 12px; }
+.pcTip { text-align: center; margin: 14px auto 0; padding: 8px 14px; max-width: 420px; border-radius: 10px; background: rgba(90,160,255,.12); border: 1px solid rgba(90,160,255,.35); color: #bcd6ff; font-size: 14px; }
