@@ -1,0 +1,3 @@
+User-agent: *
+Allow: /
+Sitemap: https://yurogo9022-blip.github.io/beyfx/sitemap.xml
