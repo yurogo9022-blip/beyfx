@@ -31,7 +31,7 @@
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&family=JetBrains+Mono:wght@400;500&family=Noto+Sans+TC:wght@400;500;700&display=swap">
 <link rel="stylesheet" href="fonts.css">
-<link rel="stylesheet" href="style.css?v=26">
+<link rel="stylesheet" href="style.css?v=27">
 </head>
 <body>
 
@@ -201,6 +201,11 @@
       <div class="seg" id="suSplit"></div>
     </div>
     <p class="hint" id="suSum"></p>
+    <div class="su-q">分析模式</div>
+    <div class="seg su-mode" id="suMode">
+      <button data-v="precise" class="on">精準<small>建議・最準確</small></button>
+      <button data-v="fast">快速<small>最多快 2 倍・偶爾漏抓要手動修</small></button>
+    </div>
     <label class="consent"><input type="checkbox" id="suConsent" checked><span id="suConsentTxt">同意把這支影片的畫面和我校正後的軌跡，用來改善自動追蹤（選填）。<small>只會留下部分畫面和陀螺位置，原始影片一樣會在 7 天後刪除。</small></span></label>
     <div id="suUp" class="prog hidden"><div class="bar"><i></i></div><span>上傳中…</span></div>
     <button class="primary big" id="suGo">開始分析</button>
@@ -210,7 +215,7 @@
 
 <div class="toast hidden" id="toast"></div>
 <script src="finish_fx.js?v=2"></script>
-<script src="local.js?v=10"></script>
-<script src="app.js?v=47"></script>
+<script src="local.js?v=11"></script>
+<script src="app.js?v=48"></script>
 </body>
 </html>
