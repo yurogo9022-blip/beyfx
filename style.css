@@ -302,3 +302,5 @@ html, body { overflow-x: hidden; }
 .su-mode button { display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 2px; height: 52px; font-size: 15px; }
 .su-mode button small { font-size: 11px; color: var(--dim); }
 .su-mode button.on small { color: var(--acc); opacity: .8; }
+.gpu-tip { max-width: 520px; margin: 4px auto 10px; padding: 8px 12px; border-left: 2px solid var(--acc); background: var(--panel); text-align: left; font-size: 12px; line-height: 1.6; color: var(--fg-hi); }
+.gpu-tip small { display: block; color: var(--muted); font-size: 11px; margin-top: 2px; }
