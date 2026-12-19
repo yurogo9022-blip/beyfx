@@ -923,7 +923,7 @@ document.addEventListener("keydown", (e) => {
 function boot() { if (location.hash.length > 1) openJob(location.hash.slice(1)); else goHome(); }
 fetch("api.json?t=" + Date.now(), { cache: "no-store" }).then((r) => (r.ok ? r.json() : null)).catch(() => null).then((j) => {
   if (j && j.api) API = String(j.api).replace(/\/$/, "");
-  if (LOCAL) {          // 本機模式的說明文字；之前存著沒送出的訓練素材，站長電腦有開就補送
+  if (LOCAL) {          // 本機模式的說明文字；之前存著沒送出的訓練素材，開網頁時補送到雲端硬碟
     $("#terms").innerHTML = "影片不會上傳，分析和輸出都在你自己的裝置上進行；每支 3 分鐘以內。<br>影片暫存在這個瀏覽器，7 天沒動會自動清掉，輸出的成品請記得下載保存。";
     $("#anHint").innerHTML = "分析在你自己的裝置上進行：電腦大約跟影片差不多長，手機會久很多。<br>分析時請不要關掉這個分頁；手機請保持螢幕亮著、不要切到別的 App。";
     $("#suConsentTxt").innerHTML = "同意輸出時，把裁切範圍內的部分畫面和我校正後的陀螺位置傳回 BeyFX，用來改善自動追蹤（選填）。<small>只會傳部分畫面和陀螺位置，整支影片不會上傳。</small>";

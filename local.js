@@ -1,6 +1,6 @@
 // BeyFX 本機模式（GitHub 網頁版）：分析、輸出都在玩家自己的裝置上跑，影片不上傳
 // 2026-12-18 使用者指定改成用對方的設備運算。演算法對應 engine.py 的 analyze()/track()/fix_swaps()/group_tracks() 和 rail_detect.py，
-// 改那邊的判斷要同步改這裡。訓練素材（同意才有）輸出時只把裁切範圍內的部分畫面＋校正後位置傳回 /api/contrib。
+// 改那邊的判斷要同步改這裡。訓練素材（同意才有）輸出時只把裁切範圍內的部分畫面＋校正後位置送到站長的 Google 雲端硬碟（DRIVE_URL）。
 "use strict";
 const LOCAL = location.hostname.endsWith("github.io") || /[?&]local=1/.test(location.search);
 const LMAX_SEC = 180, LKEEP_DAYS = 7, AN_LONG = 960, AN_FPS_MAX = 30;
@@ -899,7 +899,7 @@ async function localExport(prog) {
   return blob;
 }
 
-// ---------------------------------------------------------------- 訓練素材：送回 BeyFX（站長電腦沒開 → 先存著，下次開網頁再送）
+// ---------------------------------------------------------------- 訓練素材：送到站長的 Google 雲端硬碟（連不上 → 先存著，下次開網頁再送）
 async function sendContrib(rec, plan, shots, t0, t1) {
   const W = D.w, H = D.h, labels = {}, items = [];
   for (const [f, blob] of shots) {
@@ -916,18 +916,25 @@ async function sendContrib(rec, plan, shots, t0, t1) {
   await LDB.put(pkg, "outbox").catch(() => {});
   flushOutbox();
 }
+// 訓練素材送到站長的 Google 雲端硬碟（Apps Script 收件匣，原始碼 tools/drive_contrib.gs）：24 小時收件，站長電腦不用開
+const DRIVE_URL = "https://script.google.com/macros/s/AKfycbxmm-qAYTnA55KwKGpA7sMM2GF88dADM673lEHyF8C133qBH8WvyJxInDa98tyrTqsy/exec";
 let flushing = false;
+const b64 = (blob) => new Promise((ok, no) => { const r = new FileReader(); r.onload = () => ok(String(r.result).split(",")[1]); r.onerror = no; r.readAsDataURL(blob); });
+async function sendDrive(pkg) {
+  const images = {};
+  for (const it of pkg.items) images[it.name] = await b64(it.blob);
+  // text/plain＝不觸發 CORS 預檢；Apps Script 回應會轉址到 googleusercontent，fetch 自動跟過去
+  const r = await fetch(DRIVE_URL, { method: "POST", headers: { "Content-Type": "text/plain;charset=utf-8" }, body: JSON.stringify({ uid: UID, info: pkg.info, labels: pkg.labels, images }) }).catch(() => null);
+  const j = r && r.ok ? await r.json().catch(() => null) : null;
+  return !!(j && (j.ok || j.code === 400));          // 成功或被拒收（格式不對）都不再重送；429／500／連不上 → 下次再送
+}
 async function flushOutbox() {
-  if (flushing || !API) return;
+  if (flushing) return;
   flushing = true;
   try {
     for (const pkg of await LDB.all("outbox").catch(() => [])) {
-      const fd = new FormData();
-      fd.append("info", JSON.stringify(pkg.info)); fd.append("labels", JSON.stringify(pkg.labels));
-      for (const it of pkg.items) fd.append("images", it.blob, it.name + ".jpg");
-      const r = await fetch(API + "/api/contrib", withUser({ method: "POST", body: fd })).catch(() => null);
-      if (r && (r.ok || r.status === 400 || r.status === 413)) await LDB.del(pkg.id, "outbox").catch(() => {});          // 成功或被拒收（格式不對）都不再重送
-      else break;          // 站長電腦沒開 → 下次再送
+      if (await sendDrive(pkg)) await LDB.del(pkg.id, "outbox").catch(() => {});
+      else break;          // 連不上 → 下次開網頁再送
     }
   } finally { flushing = false; }
 }
